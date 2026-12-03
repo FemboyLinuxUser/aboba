@@ -6,8 +6,9 @@
 
 - `multica` CLI v0.11.1, foreground-команда демона: `multica daemon start --foreground` (отдельной подкоманды `daemon run` в v0.11.1 нет).
 - `opencode-ai` v1.19.6 с provider `litellm/qwen-coder`.
-- LiteLLM proxy на `127.0.0.1:4000` внутри контейнера; наружу порты не публикуются.
-- Всё состояние (`~/.multica`, `~/.config/opencode`, `~/multica_workspaces`, git credentials) лежит в volume `multica-agent-home`, смонтированном в `/home/agent`.
+- LiteLLM proxy слушает `127.0.0.1:4000` в host network; caddy на том же хосте достаёт его напрямую, а внешний интерфейс сервера не используется.
+- PostgreSQL 16 для LiteLLM в сервисе `litellm-db`; он тоже работает в host network, но слушает только `127.0.0.1` (по умолчанию порт `5432`), данные лежат в volume `multica-litellm-pgdata`.
+- Всё состояние агента (`~/.multica`, `~/.config/opencode`, `~/multica_workspaces`, git credentials) лежит в volume `multica-agent-home`, смонтированном в `/home/agent`.
 
 ## Настройка
 
@@ -17,11 +18,20 @@ cp .env.example .env
 $EDITOR .env
 ```
 
-Сгенерировать `LITELLM_MASTER_KEY`:
+Сгенерировать ключи и пароли:
 
 ```bash
-printf 'sk-%s\n' "$(openssl rand -hex 32)"
+printf 'sk-%s\n' "$(openssl rand -hex 32)"  # LITELLM_MASTER_KEY
+printf 'sk-%s\n' "$(openssl rand -hex 32)"  # LITELLM_SALT_KEY
+openssl rand -hex 32                         # POSTGRES_PASSWORD
+openssl rand -hex 24                         # UI_PASSWORD, опционально
 ```
+
+`POSTGRES_PASSWORD` обязателен: compose подставляет его и в PostgreSQL, и в `DATABASE_URL=postgresql://litellm:<password>@127.0.0.1:5432/litellm` для LiteLLM. Используйте hex-пароль из команды выше: он не содержит символы, которые нужно URL-encode в `DATABASE_URL`.
+
+`LITELLM_SALT_KEY` обязателен и используется для шифрования моделей/credentials в PostgreSQL. Сгенерируйте его один раз и не ротируйте после сохранения моделей: при смене значения LiteLLM не сможет расшифровать сохранённые настройки. Это отдельный ключ, поэтому ротация `LITELLM_MASTER_KEY` через `.env` и restart контейнера не ломает сохранённые модели. Не используйте `/key/regenerate` для ротации master key в LiteLLM 1.111.1: этот upstream endpoint перешифровывает часть данных новым master key вместо `LITELLM_SALT_KEY`, после чего они могут стать нечитаемыми.
+
+`UI_USERNAME`/`UI_PASSWORD` опциональны и читаются LiteLLM из environment, а не из `config.yaml`. Если `UI_PASSWORD` пустой, entrypoint удаляет переменную и вход во встроенную Admin UI работает с логином `admin` и паролем `LITELLM_MASTER_KEY`. Основной внешний вход в Admin UI всё равно должен проходить через authentik.
 
 ## Авторизация демона
 
@@ -39,23 +49,99 @@ multica daemon stop || true
 
 Скрипт копирует весь каталог `~/.multica` в `multica-agent-home:/home/agent/.multica`, удаляет stale `daemon.pid`/`daemon.port` и выставляет владельца UID 1000.
 
-## Запуск
+## Запуск и проверка
 
 ```bash
 docker compose up -d --build
-docker compose logs -f
+docker compose logs -f agent
 ```
 
-Проверки внутри контейнера:
+Проверки с хоста и внутри контейнера:
 
 ```bash
+source .env
+curl -sf -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://127.0.0.1:4000/v1/models
 docker compose exec agent multica daemon status
 docker compose exec agent multica auth status
 docker compose exec agent opencode models litellm
 docker compose exec agent curl -sf http://127.0.0.1:4000/health/liveliness
 ```
 
-Ожидаемо: LiteLLM healthy, демон подключился к backend, машина появилась в UI Multica, при создании агента доступен runtime `opencode`, а рабочие каталоги создаются как `/home/agent/multica_workspaces/<ws>/<task>/workdir` внутри volume.
+При первом запуске LiteLLM применяет миграции в PostgreSQL; ход миграций виден в `docker compose logs agent`. Ожидаемо: LiteLLM healthy, демон подключился к backend, машина появилась в UI Multica, при создании агента доступен runtime `opencode`, а рабочие каталоги создаются как `/home/agent/multica_workspaces/<ws>/<task>/workdir` внутри volume.
+
+## Публикация LiteLLM через Caddy
+
+Готовый блок Caddyfile для `app.aboba.team` (caddy работает с `network_mode: host`, authentik outpost доступен на `127.0.0.1:9000`):
+
+```caddy
+app.aboba.team {
+    route {
+        reverse_proxy /outpost.goauthentik.io/* http://127.0.0.1:9000
+
+        @api path /v1/* /chat/completions /completions /models /model/* /key/* /spend/* /user/*
+        handle @api {
+            reverse_proxy 127.0.0.1:4000
+        }
+
+        forward_auth http://127.0.0.1:9000 {
+            uri /outpost.goauthentik.io/auth/caddy
+            copy_headers X-Authentik-Username X-Authentik-Groups X-Authentik-Email X-Authentik-Name X-Authentik-Uid
+            trusted_proxies private_ranges
+            header_up -Connection
+        }
+
+        handle {
+            reverse_proxy 127.0.0.1:4000
+        }
+    }
+}
+```
+
+Логика маршрутизации:
+
+- API-пути идут напрямую в LiteLLM без redirect в authentik, потому что клиенты API используют `Authorization: Bearer <litellm-key>`; это не отключает авторизацию — ключ проверяет сам LiteLLM.
+- Всё остальное, включая `/ui`, `/health*` и корень, проходит `forward_auth` в authentik и только затем проксируется в LiteLLM; для мониторинга используйте прямой host-loopback `http://127.0.0.1:4000/health/liveliness`, а не публичный домен.
+- Запросы `/outpost.goauthentik.io/*` должны идти напрямую в outpost, иначе callback/healthcheck authentik не пройдёт проверку.
+
+Внешние пользователи не должны получать `LITELLM_MASTER_KEY`. Администратор создаёт им virtual keys в Admin UI через `/key/generate` (или через API с master key). Пример настройки `opencode.json` внешнего пользователя:
+
+```json
+{
+  "model": "litellm/qwen-coder",
+  "provider": {
+    "litellm": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LiteLLM",
+      "options": {
+        "baseURL": "https://app.aboba.team/v1",
+        "apiKey": "sk-virtual-key"
+      },
+      "models": {
+        "qwen-coder": {
+          "name": "Qwen Coder"
+        }
+      }
+    }
+  }
+}
+```
+
+Проверки после настройки caddy/authentik:
+
+```bash
+curl -sf -H "Authorization: Bearer $LITELLM_MASTER_KEY" https://app.aboba.team/v1/models
+```
+
+`https://app.aboba.team/v1/models` с Bearer-ключом должен отвечать без authentik-редиректа; `https://app.aboba.team/ui` должно открывать Admin UI только после входа в authentik. После authentik дополнительно действует локальный вход LiteLLM: `admin` + `UI_PASSWORD`, либо `admin` + `LITELLM_MASTER_KEY`, если `UI_PASSWORD` не задан.
+
+## Управление моделями
+
+`store_model_in_db: true` включён, поэтому новые модели можно добавлять через LiteLLM Admin UI без пересоздания контейнера и без рестарта. `model_list` в `litellm/config.yaml` остаётся начальным списком моделей и содержит `qwen-coder`; после изменения файла нужен rebuild/restart контейнера.
+
+Добавление модели в LiteLLM не делает её автоматически видимой в Multica. Multica показывает модели из конфигурации opencode, поэтому новую модель нужно добавить в оба места:
+
+1. В LiteLLM — через Admin UI или в `model_list` файла `litellm/config.yaml`.
+2. В opencode — в `models` provider `litellm` в `/home/agent/.config/opencode/opencode.json` внутри volume `multica-agent-home` (шаблон для нового volume лежит в `opencode.json` репозитория).
 
 ## Модель доверия
 
@@ -70,4 +156,4 @@ Runtime не является security boundary для кода задач: ко
 
 ## Сеть
 
-`host.docker.internal:host-gateway` уже добавлен. Если backend действительно слушает только host-loopback `127.0.0.1:8080` (а не опубликован Docker'ом так, чтобы принимать трафик с bridge-gateway), Linux-контейнер не сможет до него достучаться через `host.docker.internal` — это ограничение loopback-интерфейса хоста. В таком случае backend нужно опубликовать на адресе, доступном с docker bridge, либо поднять host-side TCP proxy на этот же loopback backend. Через caddy/authentik демон ходить не должен.
+Оба контейнера используют `network_mode: host`, как остальная инфраструктура сервера. Поэтому daemon напрямую использует тот же backend `http://127.0.0.1:8080`, caddy напрямую достаёт LiteLLM на `127.0.0.1:4000`, а PostgreSQL LiteLLM доступен на `127.0.0.1:5432`. PostgreSQL явно запускается с `listen_addresses=127.0.0.1`, поэтому не принимает подключения на внешних интерфейсах. Если `5432` на хосте уже занят другим PostgreSQL, задайте свободный `LITELLM_DB_PORT` в `.env` — compose использует его и в `postgres`, и в healthcheck, и в `DATABASE_URL`. Важно: в host network port mapping Docker не применяется; ограничение доступа здесь обеспечивается именно bind-адресом `127.0.0.1`. Если в `.env` остался legacy URL `http://host.docker.internal:8080` от bridge-варианта, entrypoint при старте переписывает его на `http://127.0.0.1:8080`.
