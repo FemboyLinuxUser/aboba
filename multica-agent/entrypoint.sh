@@ -100,6 +100,28 @@ PY
 printf '%s\n' "$credential_input" | git credential approve
 chmod 600 "$HOME/.git-credentials" 2>/dev/null || true
 
+rewritten_multica_server_url="$(python3 - "$MULTICA_SERVER_URL" <<'PY'
+import sys
+from urllib.parse import urlsplit, urlunsplit
+
+raw_url = sys.argv[1]
+parts = urlsplit(raw_url)
+try:
+    port = parts.port
+except ValueError:
+    port = None
+if parts.scheme in {'http', 'https'} and parts.hostname == 'host.docker.internal' and port == 8080:
+    print(urlunsplit((parts.scheme, '127.0.0.1:8080', parts.path, parts.query, parts.fragment)))
+else:
+    print(raw_url)
+PY
+)"
+if [[ "$rewritten_multica_server_url" != "$MULTICA_SERVER_URL" ]]; then
+  log 'rewriting legacy host.docker.internal Multica URL to host loopback'
+  MULTICA_SERVER_URL="$rewritten_multica_server_url"
+  export MULTICA_SERVER_URL
+fi
+
 multica config set server_url "$MULTICA_SERVER_URL" >/dev/null
 multica config set app_url "$MULTICA_APP_URL" >/dev/null
 multica config set workspaces_root "${MULTICA_WORKSPACES_ROOT:-$HOME/multica_workspaces}" >/dev/null
