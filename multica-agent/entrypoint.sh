@@ -110,7 +110,7 @@ try:
     port = parts.port
 except ValueError:
     port = None
-if parts.scheme in {'http', 'https'} and parts.hostname in {'127.0.0.1', 'localhost', 'host.docker.internal'} and port == 8080:
+if parts.scheme in {'http', 'https'} and parts.hostname in {'127.0.0.1', 'localhost', 'host.docker.internal'} and port in {8080, 18080}:
     print(urlunsplit((parts.scheme, f'host.docker.internal:{proxy_port}', parts.path, parts.query, parts.fragment)))
 else:
     print(raw_url)
