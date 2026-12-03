@@ -109,12 +109,33 @@ log "starting multica daemon for $MULTICA_SERVER_URL"
 multica daemon start --foreground --no-auto-update --no-auto-reload &
 daemon_pid=$!
 
+process_running() {
+  local pid="$1" state
+  [[ -r "/proc/$pid/stat" ]] || return 1
+  state="$(sed -E 's/^.*\) +([^ ]+) +.*$/\1/' "/proc/$pid/stat" 2>/dev/null)"
+  [[ "$state" != Z && "$state" != X ]]
+}
+
+while process_running "$daemon_pid" && process_running "$litellm_pid"; do
+  sleep 1
+done
+
 set +e
-wait "$daemon_pid"
-status=$?
+if process_running "$daemon_pid"; then
+  wait "$litellm_pid"
+  status=$?
+  log "litellm exited with status $status"
+  if [[ "$status" -eq 0 ]]; then
+    status=1
+  fi
+else
+  wait "$daemon_pid"
+  status=$?
+  log "multica daemon exited with status $status"
+fi
 set -e
 
-log "multica daemon exited with status $status"
-kill -TERM "$litellm_pid" 2>/dev/null || true
+kill -TERM "$daemon_pid" "$litellm_pid" 2>/dev/null || true
+wait "$daemon_pid" 2>/dev/null || true
 wait "$litellm_pid" 2>/dev/null || true
 exit "$status"
