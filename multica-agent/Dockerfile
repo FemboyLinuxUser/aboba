@@ -14,8 +14,9 @@ RUN apt-get update \
 RUN pip3 install --break-system-packages 'litellm[proxy]'
 
 ARG MULTICA_VERSION=0.11.1
+ARG TARGETARCH=amd64
 RUN tmpdir="$(mktemp -d)" \
-    && curl -fL "https://github.com/multica-ai/multica/releases/download/v${MULTICA_VERSION}/multica-cli-${MULTICA_VERSION}-linux-amd64.tar.gz" -o "${tmpdir}/multica.tar.gz" \
+    && curl -fL "https://github.com/multica-ai/multica/releases/download/v${MULTICA_VERSION}/multica-cli-${MULTICA_VERSION}-linux-${TARGETARCH}.tar.gz" -o "${tmpdir}/multica.tar.gz" \
     && tar -xzf "${tmpdir}/multica.tar.gz" -C "${tmpdir}" multica \
     && install -m 0755 "${tmpdir}/multica" /usr/local/bin/multica \
     && rm -rf "${tmpdir}"
