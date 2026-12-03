@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+log() {
+  printf '[multica-agent] %s\n' "$*"
+}
+
+require_env() {
+  local name="$1"
+  if [[ -z "${!name:-}" ]]; then
+    printf '[multica-agent] required environment variable %s is empty\n' "$name" >&2
+    exit 1
+  fi
+}
+
+for name in PROXYAPI_KEY LITELLM_MASTER_KEY FORGEJO_URL FORGEJO_TOKEN MULTICA_SERVER_URL MULTICA_APP_URL; do
+  require_env "$name"
+done
+
+mkdir -p \
+  "$HOME/.config/opencode" \
+  "$HOME/.multica" \
+  "$HOME/multica_workspaces"
+
+litellm --config /app/litellm/config.yaml --host 127.0.0.1 --port 4000 >"$HOME/.litellm.log" 2>&1 &
+litellm_pid=$!
+daemon_pid=""
+
+shutdown() {
+  trap - TERM INT
+  log 'stopping'
+  if [[ -n "$daemon_pid" ]]; then
+    kill -TERM "$daemon_pid" 2>/dev/null || true
+  fi
+  kill -TERM "$litellm_pid" 2>/dev/null || true
+  if [[ -n "$daemon_pid" ]]; then
+    wait "$daemon_pid" 2>/dev/null || true
+  fi
+  wait "$litellm_pid" 2>/dev/null || true
+  exit 0
+}
+trap shutdown TERM INT
+
+log 'waiting for litellm'
+ready=0
+for _ in $(seq 1 60); do
+  if curl -sf http://127.0.0.1:4000/health/liveliness >/dev/null; then
+    ready=1
+    break
+  fi
+  if ! kill -0 "$litellm_pid" 2>/dev/null; then
+    log 'litellm exited before becoming healthy; last log lines:'
+    tail -100 "$HOME/.litellm.log" >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
+if [[ "$ready" != 1 ]]; then
+  log 'litellm did not become healthy in 60 seconds; last log lines:'
+  tail -100 "$HOME/.litellm.log" >&2 || true
+  exit 1
+fi
+log 'litellm is healthy'
+
+git config --global user.name "${GIT_USER_NAME:-multica-agent}"
+git config --global user.email "${GIT_USER_EMAIL:-multica-agent@localhost}"
+git config --global credential.helper store
+git config --global init.defaultBranch main
+
+credential_input="$(python3 - "$FORGEJO_URL" "${FORGEJO_USER:-forgejo}" "$FORGEJO_TOKEN" <<'PY'
+import sys
+from urllib.parse import urlparse
+
+raw_url, username, token = sys.argv[1:4]
+parsed = urlparse(raw_url if '://' in raw_url else f'https://{raw_url}')
+if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
+    raise SystemExit(f'invalid FORGEJO_URL: {raw_url!r}')
+host = parsed.hostname
+try:
+    port = parsed.port
+except ValueError as exc:
+    raise SystemExit(f'invalid FORGEJO_URL port: {exc}')
+if port is not None:
+    host = f'{host}:{port}'
+print(f'protocol={parsed.scheme}')
+print(f'host={host}')
+print(f'username={username}')
+print(f'password={token}')
+print()
+PY
+)"
+printf '%s\n' "$credential_input" | git credential approve
+chmod 600 "$HOME/.git-credentials" 2>/dev/null || true
+
+multica config set server_url "$MULTICA_SERVER_URL" >/dev/null
+multica config set app_url "$MULTICA_APP_URL" >/dev/null
+multica config set workspaces_root "${MULTICA_WORKSPACES_ROOT:-$HOME/multica_workspaces}" >/dev/null
+if [[ -n "${MULTICA_DAEMON_DEVICE_NAME:-}" ]]; then
+  multica config set device_name "$MULTICA_DAEMON_DEVICE_NAME" >/dev/null
+fi
+
+rm -f "$HOME/.multica/daemon.pid" "$HOME/.multica/daemon.port"
+
+log "starting multica daemon for $MULTICA_SERVER_URL"
+multica daemon start --foreground --no-auto-update --no-auto-reload &
+daemon_pid=$!
+
+set +e
+wait "$daemon_pid"
+status=$?
+set -e
+
+log "multica daemon exited with status $status"
+kill -TERM "$litellm_pid" 2>/dev/null || true
+wait "$litellm_pid" 2>/dev/null || true
+exit "$status"

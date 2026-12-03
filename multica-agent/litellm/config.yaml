@@ -1,0 +1,9 @@
+model_list:
+  - model_name: qwen-coder
+    litellm_params:
+      model: openai/qwen/qwen3-coder-next
+      api_base: https://api.proxyapi.ru/v1
+      api_key: os.environ/PROXYAPI_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
