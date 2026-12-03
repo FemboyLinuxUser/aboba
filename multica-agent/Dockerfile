@@ -50,7 +50,6 @@ RUN userdel node \
 WORKDIR /app
 COPY litellm/config.yaml /app/litellm/config.yaml
 COPY entrypoint.sh /app/entrypoint.sh
-COPY scripts/host_loopback_proxy.py /app/scripts/host_loopback_proxy.py
 COPY opencode.json /app/opencode.default.json
 COPY --chown=agent:agent opencode.json /home/agent/.config/opencode/opencode.json
 

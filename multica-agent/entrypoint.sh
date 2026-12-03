@@ -30,7 +30,7 @@ if [[ ! -f "$HOME/.config/opencode/opencode.json" ]]; then
   cp /app/opencode.default.json "$HOME/.config/opencode/opencode.json"
 fi
 
-litellm --config /app/litellm/config.yaml --host 0.0.0.0 --port 4000 > >(tee "$HOME/.litellm.log") 2>&1 &
+litellm --config /app/litellm/config.yaml --host 127.0.0.1 --port 4000 > >(tee "$HOME/.litellm.log") 2>&1 &
 litellm_pid=$!
 daemon_pid=""
 
@@ -99,28 +99,6 @@ PY
 )"
 printf '%s\n' "$credential_input" | git credential approve
 chmod 600 "$HOME/.git-credentials" 2>/dev/null || true
-
-rewritten_multica_server_url="$(python3 - "$MULTICA_SERVER_URL" "${MULTICA_BACKEND_PROXY_PORT:-18080}" <<'PY'
-import sys
-from urllib.parse import urlsplit, urlunsplit
-
-raw_url, proxy_port = sys.argv[1:3]
-parts = urlsplit(raw_url)
-try:
-    port = parts.port
-except ValueError:
-    port = None
-if parts.scheme in {'http', 'https'} and parts.hostname in {'127.0.0.1', 'localhost', 'host.docker.internal'} and port in {8080, 18080}:
-    print(urlunsplit((parts.scheme, f'host.docker.internal:{proxy_port}', parts.path, parts.query, parts.fragment)))
-else:
-    print(raw_url)
-PY
-)"
-if [[ "$rewritten_multica_server_url" != "$MULTICA_SERVER_URL" ]]; then
-  log "rewriting host-loopback Multica URL to the bridge proxy at port ${MULTICA_BACKEND_PROXY_PORT:-18080}"
-  MULTICA_SERVER_URL="$rewritten_multica_server_url"
-  export MULTICA_SERVER_URL
-fi
 
 multica config set server_url "$MULTICA_SERVER_URL" >/dev/null
 multica config set app_url "$MULTICA_APP_URL" >/dev/null

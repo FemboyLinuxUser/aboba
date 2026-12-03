@@ -6,8 +6,8 @@
 
 - `multica` CLI v0.11.1, foreground-команда демона: `multica daemon start --foreground` (отдельной подкоманды `daemon run` в v0.11.1 нет).
 - `opencode-ai` v1.19.6 с provider `litellm/qwen-coder`.
-- LiteLLM proxy слушает `0.0.0.0:4000` внутри контейнера и публикуется только на loopback хоста как `127.0.0.1:4000`.
-- PostgreSQL 16 для LiteLLM в сервисе `litellm-db`; порт PostgreSQL наружу не публикуется, данные лежат в volume `multica-litellm-pgdata`.
+- LiteLLM proxy слушает `127.0.0.1:4000` в host network; caddy на том же хосте достаёт его напрямую, а внешний интерфейс сервера не используется.
+- PostgreSQL 16 для LiteLLM в сервисе `litellm-db`; он тоже работает в host network, но слушает только `127.0.0.1` (по умолчанию порт `5432`), данные лежат в volume `multica-litellm-pgdata`.
 - Всё состояние агента (`~/.multica`, `~/.config/opencode`, `~/multica_workspaces`, git credentials) лежит в volume `multica-agent-home`, смонтированном в `/home/agent`.
 
 ## Настройка
@@ -27,7 +27,7 @@ openssl rand -hex 32                         # POSTGRES_PASSWORD
 openssl rand -hex 24                         # UI_PASSWORD, опционально
 ```
 
-`POSTGRES_PASSWORD` обязателен: compose подставляет его и в PostgreSQL, и в `DATABASE_URL=postgresql://litellm:<password>@litellm-db:5432/litellm` для LiteLLM. Используйте hex-пароль из команды выше: он не содержит символы, которые нужно URL-encode в `DATABASE_URL`.
+`POSTGRES_PASSWORD` обязателен: compose подставляет его и в PostgreSQL, и в `DATABASE_URL=postgresql://litellm:<password>@127.0.0.1:5432/litellm` для LiteLLM. Используйте hex-пароль из команды выше: он не содержит символы, которые нужно URL-encode в `DATABASE_URL`.
 
 `LITELLM_SALT_KEY` обязателен и используется для шифрования моделей/credentials в PostgreSQL. Сгенерируйте его один раз и не ротируйте после сохранения моделей: при смене значения LiteLLM не сможет расшифровать сохранённые настройки. Это отдельный ключ, поэтому ротация `LITELLM_MASTER_KEY` через `.env` и restart контейнера не ломает сохранённые модели. Не используйте `/key/regenerate` для ротации master key в LiteLLM 1.111.1: этот upstream endpoint перешифровывает часть данных новым master key вместо `LITELLM_SALT_KEY`, после чего они могут стать нечитаемыми.
 
@@ -156,4 +156,4 @@ Runtime не является security boundary для кода задач: ко
 
 ## Сеть
 
-Контейнер `agent` работает в bridge-сети compose: это нужно для DNS-имени `litellm-db` и публикации LiteLLM только на `127.0.0.1:4000` хоста. Compose создаёт для этой сети фиксированный subnet `172.29.231.0/24` (можно переопределить `MULTICA_AGENT_SUBNET`, если он занят) и поднимает дополнительный host-network TCP proxy `multica-backend-proxy`. Proxy слушает только bridge-gateway `172.29.231.1:18080` и пересылает трафик в host-loopback `127.0.0.1:8080`, поэтому backend Multica может оставаться доступным только локально на сервере, без публикации на внешнем интерфейсе. `MULTICA_SERVER_URL` по умолчанию — `http://host.docker.internal:18080`; старые значения `127.0.0.1:8080`, `localhost:8080` и `host.docker.internal:8080` entrypoint автоматически переписывает на этот proxy; при переопределении `MULTICA_BACKEND_PROXY_PORT` entrypoint также подставляет новый порт вместо порта по умолчанию `18080`. Если backend Multica слушает не `127.0.0.1:8080`, переопределите `MULTICA_BACKEND_LOOPBACK_HOST`/`MULTICA_BACKEND_LOOPBACK_PORT`; при конфликте subnet также синхронно переопределите `MULTICA_AGENT_GATEWAY`. Через caddy/authentik демон ходить не должен.
+Оба контейнера используют `network_mode: host`, как остальная инфраструктура сервера. Поэтому daemon напрямую использует тот же backend `http://127.0.0.1:8080`, caddy напрямую достаёт LiteLLM на `127.0.0.1:4000`, а PostgreSQL LiteLLM доступен на `127.0.0.1:5432`. PostgreSQL явно запускается с `listen_addresses=127.0.0.1`, поэтому не принимает подключения на внешних интерфейсах. Если `5432` на хосте уже занят другим PostgreSQL, задайте свободный `LITELLM_DB_PORT` в `.env` — compose использует его и в `postgres`, и в healthcheck, и в `DATABASE_URL`. Важно: в host network port mapping Docker не применяется; ограничение доступа здесь обеспечивается именно bind-адресом `127.0.0.1`.
