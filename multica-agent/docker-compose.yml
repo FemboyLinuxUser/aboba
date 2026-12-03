@@ -1,0 +1,31 @@
+name: multica-agent
+
+services:
+  agent:
+    build: .
+    image: multica-agent:latest
+    container_name: multica-agent
+    restart: unless-stopped
+    init: true
+    environment:
+      HOME: /home/agent
+      PROXYAPI_KEY: ${PROXYAPI_KEY:?PROXYAPI_KEY is required}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY is required}
+      FORGEJO_URL: ${FORGEJO_URL:?FORGEJO_URL is required}
+      FORGEJO_TOKEN: ${FORGEJO_TOKEN:?FORGEJO_TOKEN is required}
+      FORGEJO_USER: ${FORGEJO_USER:-forgejo}
+      GIT_USER_NAME: ${GIT_USER_NAME:-multica-agent}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL:-multica-agent@localhost}
+      MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-http://host.docker.internal:8080}
+      MULTICA_APP_URL: ${MULTICA_APP_URL:-https://multica.aboba.team}
+      MULTICA_WORKSPACES_ROOT: /home/agent/multica_workspaces
+      MULTICA_DAEMON_DEVICE_NAME: ${MULTICA_DAEMON_DEVICE_NAME:-multica-agent-docker}
+      GIT_TERMINAL_PROMPT: "0"
+    volumes:
+      - agent-home:/home/agent
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+volumes:
+  agent-home:
+    name: multica-agent-home
