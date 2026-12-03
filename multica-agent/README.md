@@ -65,6 +65,17 @@ docker compose exec agent curl -sf http://127.0.0.1:4000/health/liveliness
 
 Ожидаемо: LiteLLM healthy, демон подключился к backend, машина появилась в UI Multica, при создании агента доступен runtime `opencode`, а рабочие каталоги создаются как `/home/agent/multica_workspaces/<ws>/<task>/workdir` внутри volume.
 
+## Модель доверия
+
+Runtime не является security boundary для кода задач: команды, которые запускает OpenCode, выполняются тем же пользователем `agent` и технически могут прочитать файлы в `/home/agent` и environment других процессов контейнера, включая импортированные credentials Multica, git credential store и ключи LiteLLM/ProxyAPI. Поэтому на этом runtime следует выполнять только задачи и репозитории, которым вы доверяете.
+
+Обязательное снижение риска:
+
+- используйте отдельный scoped `FORGEJO_TOKEN` для bot-аккаунта: только нужные репозитории, только необходимые read/write права, без admin/org/delete permissions и желательно с expiry;
+- используйте для демона отдельный аккаунт Multica с минимально необходимым доступом к workspace;
+- не используйте на этой машине токены человека-администратора и не запускайте недоверенные репозитории/задачи;
+- ротируйте `FORGEJO_TOKEN`, `PROXYAPI_KEY` и `LITELLM_MASTER_KEY`; при компрометации пересоздайте volume `multica-agent-home`.
+
 ## Сеть
 
 `host.docker.internal:host-gateway` уже добавлен. Если backend действительно слушает только host-loopback `127.0.0.1:8080` (а не опубликован Docker'ом так, чтобы принимать трафик с bridge-gateway), Linux-контейнер не сможет до него достучаться через `host.docker.internal` — это ограничение loopback-интерфейса хоста. В таком случае backend нужно опубликовать на адресе, доступном с docker bridge, либо поднять host-side TCP proxy на этот же loopback backend. Через caddy/authentik демон ходить не должен.
