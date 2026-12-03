@@ -23,7 +23,7 @@ mkdir -p \
   "$HOME/multica_workspaces"
 
 if [[ ! -f "$HOME/.config/opencode/opencode.json" ]]; then
-  cp /app/opencode.json "$HOME/.config/opencode/opencode.json"
+  cp /app/opencode.default.json "$HOME/.config/opencode/opencode.json"
 fi
 
 litellm --config /app/litellm/config.yaml --host 127.0.0.1 --port 4000 >"$HOME/.litellm.log" 2>&1 &
