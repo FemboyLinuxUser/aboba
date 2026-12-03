@@ -103,6 +103,59 @@ if [[ -n "${MULTICA_DAEMON_DEVICE_NAME:-}" ]]; then
   multica config set device_name "$MULTICA_DAEMON_DEVICE_NAME" >/dev/null
 fi
 
+multica_has_stored_token() {
+  python3 - "$HOME/.multica/config.json" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding='utf-8') as config_file:
+        config = json.load(config_file)
+except (OSError, json.JSONDecodeError):
+    sys.exit(1)
+sys.exit(0 if config.get('token') else 1)
+PY
+}
+
+multica_login_with_env_token() {
+  log "$1"
+  if ! printf '%s\n' "$MULTICA_TOKEN" | multica login --token; then
+    log 'multica token login failed' >&2
+    exit 1
+  fi
+  if ! multica_has_stored_token; then
+    log 'multica token login did not store a session' >&2
+    exit 1
+  fi
+}
+
+multica_recover_invalid_token() {
+  if [[ -n "${MULTICA_TOKEN:-}" ]]; then
+    multica_login_with_env_token 'stored multica token is invalid; logging in with MULTICA_TOKEN'
+  else
+    log 'stored multica token is invalid; set MULTICA_TOKEN or re-import ~/.multica' >&2
+    exit 1
+  fi
+}
+
+if multica_has_stored_token; then
+  auth_status_rc=0
+  auth_status_output="$(env -u MULTICA_TOKEN multica auth status 2>&1)" || auth_status_rc=$?
+  if grep -Eiq 'invalid or expired|invalid_token|unauthorized|authentication required' <<<"$auth_status_output"; then
+    multica_recover_invalid_token
+  elif [[ "$auth_status_rc" -eq 0 ]]; then
+    log 'using existing multica authentication'
+  else
+    log 'could not validate stored multica authentication; using the stored token anyway'
+  fi
+elif [[ -n "${MULTICA_TOKEN:-}" ]]; then
+  multica_login_with_env_token 'no stored multica authentication; logging in with MULTICA_TOKEN'
+else
+  log 'multica is not authenticated; set MULTICA_TOKEN or import an authorized ~/.multica first' >&2
+  exit 1
+fi
+unset MULTICA_TOKEN
+
 rm -f "$HOME/.multica/daemon.pid" "$HOME/.multica/daemon.port"
 
 log "starting multica daemon for $MULTICA_SERVER_URL"
