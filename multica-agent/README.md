@@ -25,7 +25,7 @@ printf 'sk-%s\n' "$(openssl rand -hex 32)"
 
 ## Авторизация демона
 
-Headless-вариант без входа на хосте: создайте в UI Multica personal access token для отдельного scoped bot-аккаунта и укажите его в `.env` как `MULTICA_TOKEN`. При первом запуске entrypoint проверит сохранённую сессию в volume; если её нет, он выполнит `multica login --token` и сохранит token в `~/.multica/config.json` внутри `multica-agent-home`. После успешного первого запуска `MULTICA_TOKEN` можно удалить из `.env` — сохранённая сессия продолжит использоваться.
+Headless-вариант без входа на хосте: создайте в UI Multica personal access token для отдельного scoped bot-аккаунта и укажите его в `.env` как `MULTICA_TOKEN`. При первом запуске entrypoint проверит сохранённую сессию в volume; если её нет или сервер отвечает, что token недействителен, он выполнит `multica login --token` и сохранит token в `~/.multica/config.json` внутри `multica-agent-home`. После успешного первого запуска `MULTICA_TOKEN` можно удалить из `.env` — сохранённая сессия продолжит использоваться.
 
 Fallback с браузером на хосте, если token создать нельзя:
 
