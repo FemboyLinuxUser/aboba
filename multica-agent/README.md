@@ -22,11 +22,14 @@ $EDITOR .env
 
 ```bash
 printf 'sk-%s\n' "$(openssl rand -hex 32)"  # LITELLM_MASTER_KEY
+printf 'sk-%s\n' "$(openssl rand -hex 32)"  # LITELLM_SALT_KEY
 openssl rand -hex 32                         # POSTGRES_PASSWORD
 openssl rand -hex 24                         # UI_PASSWORD, опционально
 ```
 
-`POSTGRES_PASSWORD` обязателен: compose подставляет его и в PostgreSQL, и в `DATABASE_URL=postgresql://litellm:<password>@litellm-db:5432/litellm` для LiteLLM.
+`POSTGRES_PASSWORD` обязателен: compose подставляет его и в PostgreSQL, и в `DATABASE_URL=postgresql://litellm:<password>@litellm-db:5432/litellm` для LiteLLM. Используйте hex-пароль из команды выше: он не содержит символы, которые нужно URL-encode в `DATABASE_URL`.
+
+`LITELLM_SALT_KEY` обязателен и используется для шифрования моделей/credentials в PostgreSQL. Сгенерируйте его один раз и не ротируйте после сохранения моделей: при смене значения LiteLLM не сможет расшифровать сохранённые настройки. Это отдельный ключ, поэтому ротация `LITELLM_MASTER_KEY` не ломает сохранённые модели.
 
 `UI_USERNAME`/`UI_PASSWORD` опциональны и читаются LiteLLM из environment, а не из `config.yaml`. Если `UI_PASSWORD` пустой, entrypoint удаляет переменную и вход во встроенную Admin UI работает с логином `admin` и паролем `LITELLM_MASTER_KEY`. Основной внешний вход в Admin UI всё равно должен проходить через authentik.
 
