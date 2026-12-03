@@ -11,7 +11,9 @@ RUN apt-get update \
         python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip3 install --break-system-packages 'litellm[proxy]'
+# 1.112.1 fails before provider calls in custom_logger_v2 on Python 3.11.
+ARG LITELLM_VERSION=1.111.1
+RUN pip3 install --break-system-packages "litellm[proxy]==${LITELLM_VERSION}"
 
 ARG MULTICA_VERSION=0.11.1
 ARG TARGETARCH=amd64
