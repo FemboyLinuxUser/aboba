@@ -78,7 +78,7 @@ app.aboba.team {
     route {
         reverse_proxy /outpost.goauthentik.io/* http://127.0.0.1:9000
 
-        @api path /v1/* /chat/completions /completions /models /model/* /health* /key/* /spend/* /user/*
+        @api path /v1/* /chat/completions /completions /models /model/* /key/* /spend/* /user/*
         handle @api {
             reverse_proxy 127.0.0.1:4000
         }
@@ -100,7 +100,7 @@ app.aboba.team {
 Логика маршрутизации:
 
 - API-пути идут напрямую в LiteLLM без redirect в authentik, потому что клиенты API используют `Authorization: Bearer <litellm-key>`; это не отключает авторизацию — ключ проверяет сам LiteLLM.
-- Всё остальное, включая `/ui` и корень, проходит `forward_auth` в authentik и только затем проксируется в LiteLLM.
+- Всё остальное, включая `/ui`, `/health*` и корень, проходит `forward_auth` в authentik и только затем проксируется в LiteLLM; для мониторинга используйте прямой host-loopback `http://127.0.0.1:4000/health/liveliness`, а не публичный домен.
 - Запросы `/outpost.goauthentik.io/*` должны идти напрямую в outpost, иначе callback/healthcheck authentik не пройдёт проверку.
 
 Внешние пользователи не должны получать `LITELLM_MASTER_KEY`. Администратор создаёт им virtual keys в Admin UI через `/key/generate` (или через API с master key). Пример настройки `opencode.json` внешнего пользователя:
