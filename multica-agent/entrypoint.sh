@@ -13,9 +13,13 @@ require_env() {
   fi
 }
 
-for name in PROXYAPI_KEY LITELLM_MASTER_KEY FORGEJO_URL FORGEJO_TOKEN MULTICA_SERVER_URL MULTICA_APP_URL; do
+for name in PROXYAPI_KEY LITELLM_MASTER_KEY DATABASE_URL FORGEJO_URL FORGEJO_TOKEN MULTICA_SERVER_URL MULTICA_APP_URL; do
   require_env "$name"
 done
+
+if [[ -z "${UI_PASSWORD:-}" ]]; then
+  unset UI_PASSWORD
+fi
 
 mkdir -p \
   "$HOME/.config/opencode" \
@@ -26,7 +30,7 @@ if [[ ! -f "$HOME/.config/opencode/opencode.json" ]]; then
   cp /app/opencode.default.json "$HOME/.config/opencode/opencode.json"
 fi
 
-litellm --config /app/litellm/config.yaml --host 127.0.0.1 --port 4000 >"$HOME/.litellm.log" 2>&1 &
+litellm --config /app/litellm/config.yaml --host 0.0.0.0 --port 4000 > >(tee "$HOME/.litellm.log") 2>&1 &
 litellm_pid=$!
 daemon_pid=""
 

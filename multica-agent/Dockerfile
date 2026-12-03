@@ -13,7 +13,23 @@ RUN apt-get update \
 
 # 1.112.1 fails before provider calls in custom_logger_v2 on Python 3.11.
 ARG LITELLM_VERSION=1.111.1
-RUN pip3 install --break-system-packages "litellm[proxy]==${LITELLM_VERSION}"
+# prisma 0.13+ removed the prisma.builder module used by litellm 1.111.1
+# (upstream issue BerriAI/litellm#54951), so keep the newest compatible line.
+RUN pip3 install --break-system-packages "litellm[proxy]==${LITELLM_VERSION}" "prisma==0.12.0"
+
+# The generated Prisma client and CLI are baked in because runtime downloads are
+# brittle and /home/agent is a volume.
+RUN schema="$(python3 -c 'from pathlib import Path; import litellm; print(Path(litellm.__file__).parent / "proxy/schema.prisma")')" \
+    && HOME=/opt/prisma XDG_CACHE_HOME=/opt/prisma/.cache PRISMA_BINARY_CACHE_DIR=/opt/prisma/binaries npm_config_cache=/root/.npm \
+        prisma generate --schema="$schema" \
+    && chmod -R a+rX /opt/prisma
+
+ENV PRISMA_BINARY_CACHE_DIR=/opt/prisma/binaries \
+    PRISMA_CLI_PATH=/opt/prisma/binaries/node_modules/.bin/prisma \
+    PRISMA_CLI_QUERY_ENGINE_TYPE=binary \
+    PRISMA_SKIP_POSTINSTALL_GENERATE=1 \
+    PRISMA_HIDE_UPDATE_MESSAGE=1 \
+    PRISMA_OFFLINE_MODE=true
 
 ARG MULTICA_VERSION=0.11.1
 ARG TARGETARCH=amd64
