@@ -74,7 +74,7 @@ Runtime не является security boundary для кода задач: ко
 - используйте отдельный scoped `FORGEJO_TOKEN` для bot-аккаунта: только нужные репозитории, только необходимые read/write права, без admin/org/delete permissions и желательно с expiry;
 - используйте для демона отдельный аккаунт Multica с минимально необходимым доступом к workspace;
 - не используйте на этой машине токены человека-администратора и не запускайте недоверенные репозитории/задачи;
-- ротируйте `FORGEJO_TOKEN`, `PROXYAPI_KEY` и `LITELLM_MASTER_KEY`; при компрометации пересоздайте volume `multica-agent-home`.
+- ротируйте `FORGEJO_TOKEN`, `PROXYAPI_KEY` и `LITELLM_MASTER_KEY`; при компрометации сначала отзовите/перевыпустите Multica token и `FORGEJO_TOKEN` на их серверах, затем пересоздайте volume `multica-agent-home` — удаление volume стирает только локальную копию, но не отзывает уже скопированные токены.
 
 ## Сеть
 
