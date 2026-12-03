@@ -17,6 +17,19 @@ services:
       timeout: 5s
       retries: 12
 
+  multica-backend-proxy:
+    build: .
+    image: multica-agent:latest
+    container_name: multica-backend-proxy
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["python3", "/app/scripts/host_loopback_proxy.py"]
+    environment:
+      PROXY_BIND_HOST: ${MULTICA_AGENT_GATEWAY:-172.29.231.1}
+      PROXY_BIND_PORT: ${MULTICA_BACKEND_PROXY_PORT:-18080}
+      BACKEND_HOST: ${MULTICA_BACKEND_LOOPBACK_HOST:-127.0.0.1}
+      BACKEND_PORT: ${MULTICA_BACKEND_LOOPBACK_PORT:-8080}
+
   agent:
     build: .
     image: multica-agent:latest
@@ -26,6 +39,8 @@ services:
     depends_on:
       litellm-db:
         condition: service_healthy
+      multica-backend-proxy:
+        condition: service_started
     ports:
       - 127.0.0.1:4000:4000
     environment:
@@ -41,7 +56,8 @@ services:
       FORGEJO_USER: ${FORGEJO_USER:-forgejo}
       GIT_USER_NAME: ${GIT_USER_NAME:-multica-agent}
       GIT_USER_EMAIL: ${GIT_USER_EMAIL:-multica-agent@localhost}
-      MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-http://host.docker.internal:8080}
+      MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-http://host.docker.internal:18080}
+      MULTICA_BACKEND_PROXY_PORT: ${MULTICA_BACKEND_PROXY_PORT:-18080}
       MULTICA_APP_URL: ${MULTICA_APP_URL:-https://multica.aboba.team}
       MULTICA_TOKEN: ${MULTICA_TOKEN:-}
       MULTICA_WORKSPACES_ROOT: /home/agent/multica_workspaces
@@ -51,6 +67,12 @@ services:
       - agent-home:/home/agent
     extra_hosts:
       - host.docker.internal:host-gateway
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${MULTICA_AGENT_SUBNET:-172.29.231.0/24}
 
 volumes:
   agent-home:

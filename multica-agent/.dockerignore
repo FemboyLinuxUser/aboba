@@ -1,4 +1,5 @@
 .env
 .git
 README.md
-scripts/
+scripts/*
+!scripts/host_loopback_proxy.py
