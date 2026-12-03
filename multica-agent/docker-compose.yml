@@ -7,6 +7,7 @@ services:
     container_name: multica-agent
     restart: unless-stopped
     init: true
+    network_mode: host
     environment:
       HOME: /home/agent
       PROXYAPI_KEY: ${PROXYAPI_KEY:?PROXYAPI_KEY is required}
