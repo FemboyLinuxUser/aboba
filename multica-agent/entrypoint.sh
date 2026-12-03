@@ -103,6 +103,38 @@ if [[ -n "${MULTICA_DAEMON_DEVICE_NAME:-}" ]]; then
   multica config set device_name "$MULTICA_DAEMON_DEVICE_NAME" >/dev/null
 fi
 
+multica_has_stored_token() {
+  python3 - "$HOME/.multica/config.json" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding='utf-8') as config_file:
+        config = json.load(config_file)
+except (OSError, json.JSONDecodeError):
+    sys.exit(1)
+sys.exit(0 if config.get('token') else 1)
+PY
+}
+
+if multica_has_stored_token; then
+  log 'using existing multica authentication'
+elif [[ -n "${MULTICA_TOKEN:-}" ]]; then
+  log 'no stored multica authentication; logging in with MULTICA_TOKEN'
+  if ! printf '%s\n' "$MULTICA_TOKEN" | multica login --token; then
+    log 'multica token login failed' >&2
+    exit 1
+  fi
+  if ! multica_has_stored_token; then
+    log 'multica token login did not store a session' >&2
+    exit 1
+  fi
+else
+  log 'multica is not authenticated; set MULTICA_TOKEN or import an authorized ~/.multica first' >&2
+  exit 1
+fi
+unset MULTICA_TOKEN
+
 rm -f "$HOME/.multica/daemon.pid" "$HOME/.multica/daemon.port"
 
 log "starting multica daemon for $MULTICA_SERVER_URL"

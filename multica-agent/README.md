@@ -23,25 +23,17 @@ $EDITOR .env
 printf 'sk-%s\n' "$(openssl rand -hex 32)"
 ```
 
-## Первичная авторизация демона
+## Авторизация демона
 
-На хосте, один раз:
+Headless-вариант без входа на хосте: создайте в UI Multica personal access token для отдельного scoped bot-аккаунта и укажите его в `.env` как `MULTICA_TOKEN`. При первом запуске entrypoint проверит сохранённую сессию в volume; если её нет, он выполнит `multica login --token` и сохранит token в `~/.multica/config.json` внутри `multica-agent-home`. После успешного первого запуска `MULTICA_TOKEN` можно удалить из `.env` — сохранённая сессия продолжит использоваться.
+
+Fallback с браузером на хосте, если token создать нельзя:
 
 ```bash
 multica setup self-host \
   --server-url http://localhost:8080 \
   --app-url https://multica.aboba.team
-```
-
-Пройти логин в браузере. CLI пишет конфиг и токен в `~/.multica`. Если `multica setup` запустил локальный демон на хосте, остановите его, чтобы не было двух runtime с одним состоянием:
-
-```bash
 multica daemon stop || true
-```
-
-Скопировать авторизованное состояние в volume:
-
-```bash
 ./scripts/import-multica-auth.sh ~/.multica
 ```
 

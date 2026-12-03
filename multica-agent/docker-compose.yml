@@ -18,6 +18,7 @@ services:
       GIT_USER_EMAIL: ${GIT_USER_EMAIL:-multica-agent@localhost}
       MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-http://host.docker.internal:8080}
       MULTICA_APP_URL: ${MULTICA_APP_URL:-https://multica.aboba.team}
+      MULTICA_TOKEN: ${MULTICA_TOKEN:-}
       MULTICA_WORKSPACES_ROOT: /home/agent/multica_workspaces
       MULTICA_DAEMON_DEVICE_NAME: ${MULTICA_DAEMON_DEVICE_NAME:-multica-agent-docker}
       GIT_TERMINAL_PROMPT: "0"
